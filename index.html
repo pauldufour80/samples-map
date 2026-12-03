@@ -33,6 +33,7 @@
   .chip[aria-pressed=false]{color:var(--muted);background:var(--soft);text-decoration:line-through;text-decoration-color:#b9c0c7}
   .dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
   .reset{margin-left:auto;align-self:flex-end;border:0;background:none;color:var(--accent);cursor:pointer;font:inherit;font-size:13px;padding:6px 0}
+  #map .leaflet-tile-pane{filter:grayscale(.85) brightness(1.04) contrast(.92)}
   #map{height:430px;border-radius:12px;border:1px solid var(--line);background:#eef2f5;z-index:0}
   .nomap{display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:20px}
   .legend{background:#fff;padding:7px 10px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.15);font-size:12px;line-height:1.7}
@@ -64,7 +65,7 @@
 <div class="wrap">
   <header>
     <h1>Sample collection</h1>
-    <p>Blood, feather and tissue samples held in my collection, available for collaborative research.
+    <p>Blood, feather and tissue samples collected over the years (under the required permits) are available for collaborative research projects.
       Contact: <a id="mail" href="#"></a></p>
     <div class="banner" id="banner"></div>
   </header>
@@ -130,7 +131,14 @@ const CONFIG = {
     "Émirats arabes unis": "United Arab Emirates", "Iran": "Iran", "Irak": "Iraq", "Israël": "Israel", "Israel": "Israel"
   },
   // Sample types (column Type-tissu), grouped into two categories
-  TISSUE_LABELS: { "Sang": "Blood/tissue", "Tissu": "Blood/tissue", "Plume": "Feather" },
+  // Sample categories: a sample goes in the first category whose keywords appear in its
+  // "tissue" value (not case-sensitive). Anything else goes in OTHER_LABEL.
+  SAMPLE_CATEGORIES: [
+    ["Blood",   ["sang", "blood"]],
+    ["Feather", ["plume", "feather"]],
+    ["Tissue",  ["tissu", "tissue", "finger", "doigt", "muscle", "tongue", "langue"]]
+  ],
+  OTHER_LABEL: "Others",
   // Origin (column Origine)
   ORIGIN_LABELS: { "Baguage": "Live bird (ringing)", "Mort": "Found dead" },
 
@@ -191,7 +199,9 @@ function periodOf(status, m){
   return (m && CONFIG.BREEDING_MONTHS.includes(m)) ? "breeding" : "other";
 }
 function sampleLabel(r){
-  return lab(CONFIG.TISSUE_LABELS, r.tissue)||"Sample";
+  const s=(r.tissue||"").toLowerCase();
+  for(const [label,keys] of CONFIG.SAMPLE_CATEGORIES) if(keys.some(k=>s.includes(k))) return label;
+  return CONFIG.OTHER_LABEL;
 }
 
 /* ---------- build individuals ---------- */
@@ -212,7 +222,7 @@ function buildIndividuals(records){
       map.set(id, ind);
     }
     ind.samples.push(sampleLabel(r));
-    ind.tissues.add(lab(CONFIG.TISSUE_LABELS, r.tissue)||"Sample");
+    ind.tissues.add(sampleLabel(r));
   });
   return [...map.values()];
 }
@@ -237,7 +247,9 @@ function setupFilters(){
   fill($("fSpecies"),count("species"),"All species");
   fill($("fCountry"),count("country"),"All countries");
 
-  const tissues=[...new Set(ALL.flatMap(i=>[...i.tissues]))].sort();
+  const order=[...CONFIG.SAMPLE_CATEGORIES.map(c=>c[0]), CONFIG.OTHER_LABEL];
+  const present=new Set(ALL.flatMap(i=>[...i.tissues]));
+  const tissues=order.filter(c=>present.has(c));
   F.tissues=new Set(tissues);
   $("fTissue").innerHTML=tissues.map(t=>`<button class="chip" aria-pressed="true" data-t="${esc(t)}">${esc(t)}</button>`).join("");
   $("fPeriod").innerHTML=Object.entries(PERIODS).filter(([k])=>ALL.some(i=>i.period===k))
@@ -282,7 +294,8 @@ function groupEvents(inds){
     let e=ev.get(k);
     if(!e){ e={...i, n:0, nSamples:0, combos:new Map(), cell:(i.lat!=null&&i.lon!=null)?i.lat+","+i.lon:null}; ev.set(k,e); }
     e.n++; e.nSamples+=i.samples.length;
-    const ck=[...new Set(i.samples)].sort().join(" + ");
+    const ord=[...CONFIG.SAMPLE_CATEGORIES.map(c=>c[0]), CONFIG.OTHER_LABEL];
+    const ck=[...new Set(i.samples)].sort((a,b)=>ord.indexOf(a)-ord.indexOf(b)).join(" + ");
     e.combos.set(ck,(e.combos.get(ck)||0)+1);
   });
   return [...ev.values()];
@@ -357,9 +370,9 @@ function update(refit){
 function initMap(){
   if(typeof L==="undefined"){ $("map").classList.add("nomap"); $("map").textContent="The map library could not be loaded (no internet access, or this viewer blocks external content). The table below lists every sample."; return; }
   map=L.map("map",{worldCopyJump:true,scrollWheelZoom:false}).setView([35,40],2);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",{
-    maxZoom:9, subdomains:"abcd",
-    attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+    maxZoom:10,
+    attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
   }).on("tileerror", ()=>{ if(!tileWarned){ tileWarned=true; $("banner").style.display="block"; $("banner").textContent="The background map could not be loaded (no internet access, or this viewer blocks external content)."; } }).addTo(map);
   map.on("focus",()=>map.scrollWheelZoom.enable()); map.on("blur",()=>map.scrollWheelZoom.disable());
   layer=L.layerGroup().addTo(map);
