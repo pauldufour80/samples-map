@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample collection – Paul Dufour</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<style>
+  :root{
+    --bg:#ffffff; --ink:#1d2329; --muted:#66707a; --line:#e4e7eb; --soft:#f5f7f9;
+    --breeding:#2a9d8f; --migration:#e0962f; --wintering:#3d6bb3; --unknown:#8a929b; --mixed:#7a5ca8;
+    --accent:#1f5f8b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:18px 16px 28px}
+  header h1{font-size:20px;margin:0 0 4px;font-weight:650;letter-spacing:-.01em}
+  header p{margin:0;color:var(--muted)}
+  header a{color:var(--accent)}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0 14px}
+  .stat{background:var(--soft);border-radius:10px;padding:10px 12px}
+  .stat b{display:block;font-size:20px;font-weight:650}
+  .stat span{color:var(--muted);font-size:12px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:12px}
+  .controls label.sel{display:flex;flex-direction:column;font-size:11px;color:var(--muted);gap:3px}
+  select,input[type=search]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:170px}
+  .group{display:flex;flex-direction:column;gap:3px}
+  .group>span{font-size:11px;color:var(--muted)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px;color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+  .chip[aria-pressed=false]{color:var(--muted);background:var(--soft);text-decoration:line-through;text-decoration-color:#b9c0c7}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}
+  .reset{margin-left:auto;align-self:flex-end;border:0;background:none;color:var(--accent);cursor:pointer;font:inherit;font-size:13px;padding:6px 0}
+  #map{height:430px;border-radius:12px;border:1px solid var(--line);background:#eef2f5;z-index:0}
+  .nomap{display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:20px}
+  .legend{background:#fff;padding:7px 10px;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.15);font-size:12px;line-height:1.7}
+  .legend div{display:flex;align-items:center;gap:6px}
+  .leaflet-popup-content{margin:10px 12px;font-size:13px;min-width:230px;max-height:300px;overflow:auto}
+  .pop h3{font-size:13px;margin:0 0 6px}
+  .pop .ev{border-top:1px solid var(--line);padding:6px 0}
+  .pop .ev:first-of-type{border-top:0;padding-top:0}
+  .sp{font-style:italic;font-weight:600}
+  .badge{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;color:#fff;white-space:nowrap;vertical-align:1px}
+  .combo{color:var(--muted);font-size:12.5px}
+  .tblwrap{margin-top:16px;overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+  table{border-collapse:collapse;width:100%;min-width:720px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--muted);font-weight:600;background:var(--soft);cursor:pointer;user-select:none;white-space:nowrap;position:sticky;top:0}
+  th[data-sort]::after{content:" ↕";color:#b7bec5}
+  th.asc::after{content:" ↑";color:var(--ink)} th.desc::after{content:" ↓";color:var(--ink)}
+  tbody tr{cursor:pointer} tbody tr:hover{background:#fafbfc}
+  tbody tr:last-child td{border-bottom:0}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .unmapped{font-size:11px;color:#a35d00;background:#fff4e0;border-radius:4px;padding:0 5px;margin-left:4px;white-space:nowrap}
+  .empty{padding:24px;text-align:center;color:var(--muted)}
+  .note{margin-top:14px;color:var(--muted);font-size:12px;line-height:1.6}
+  .banner{display:none;margin:10px 0 0;padding:8px 12px;border-radius:8px;background:#fff4e0;color:#7a4a00;font-size:12.5px}
+  @media (max-width:640px){.stats{grid-template-columns:repeat(2,1fr)} #map{height:340px} select,input[type=search]{min-width:140px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Sample collection</h1>
+    <p>Blood, feather and tissue samples held in my collection, available for collaborative research.
+      Contact: <a id="mail" href="#"></a></p>
+    <div class="banner" id="banner"></div>
+  </header>
+
+  <section class="stats" aria-label="Summary">
+    <div class="stat"><b id="sInd">–</b><span>individuals</span></div>
+    <div class="stat"><b id="sSmp">–</b><span>samples</span></div>
+    <div class="stat"><b id="sSp">–</b><span>species</span></div>
+    <div class="stat"><b id="sCt">–</b><span>countries</span></div>
+  </section>
+
+  <section class="controls" aria-label="Filters">
+    <label class="sel">Species<select id="fSpecies"></select></label>
+    <label class="sel">Country<select id="fCountry"></select></label>
+    <div class="group"><span>Sample type</span><div class="chips" id="fTissue"></div></div>
+    <div class="group"><span>Period</span><div class="chips" id="fPeriod"></div></div>
+    <label class="sel">Search<input type="search" id="fSearch" placeholder="species, place…"></label>
+    <button class="reset" id="reset">Reset filters</button>
+  </section>
+
+  <div id="map"></div>
+
+  <div class="tblwrap">
+    <table>
+      <thead><tr>
+        <th data-sort="species">Species</th>
+        <th data-sort="place">Location</th>
+        <th data-sort="date">Date</th>
+        <th data-sort="period">Period</th>
+        <th data-sort="n" class="num">Individuals</th>
+        <th>Samples per individual</th>
+        <th data-sort="origin">Origin</th>
+      </tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <p class="note" id="note"></p>
+</div>
+
+<script>
+/* ======================= SETTINGS (edit here) ======================= */
+const CONFIG = {
+  // Paste the "Publish to web" CSV link of the sheet's "public" tab here.
+  // Leave empty to show the built-in snapshot below.
+  CSV_URL: "https://docs.google.com/spreadsheets/d/e/2PACX-1vSzTOtzMAMIbaBp2qvzS6MGaqVkaBJFbCPplRiTqReIcDu6m_l7YY04mY_Nq7FV755qaA-SB3KDf4YS/pub?gid=1787933615&single=true&output=csv",
+
+  CONTACT_EMAIL: "paul.dufour80@gmail.com",
+
+  // How the country column of the sheet is displayed
+  COUNTRY_LABELS: {
+    "Catalogne": "Spain", "Espagne": "Spain", "Asturies": "Spain", "Galice": "Spain",
+    "Guyane": "French Guiana", "Mongolie": "Mongolia", "Jordanie": "Jordan",
+    "Koweit": "Kuwait", "Koweït": "Kuwait", "Lettonie": "Latvia", "Finlande": "Finland",
+    "Açores": "Portugal (Azores)", "Acores": "Portugal (Azores)", "Azores": "Portugal (Azores)",
+    "Portugal": "Portugal", "Italie": "Italy", "Allemagne": "Germany", "Suisse": "Switzerland",
+    "Belgique": "Belgium", "Pays-Bas": "Netherlands", "Royaume-Uni": "United Kingdom",
+    "Maroc": "Morocco", "Tunisie": "Tunisia", "Algérie": "Algeria", "Égypte": "Egypt", "Egypte": "Egypt",
+    "Turquie": "Turkey", "Grèce": "Greece", "Grece": "Greece", "Suède": "Sweden", "Suede": "Sweden",
+    "Norvège": "Norway", "Norvege": "Norway", "Danemark": "Denmark", "Pologne": "Poland",
+    "Russie": "Russia", "Kazakhstan": "Kazakhstan", "Chine": "China", "Inde": "India",
+    "Sénégal": "Senegal", "Senegal": "Senegal", "Mauritanie": "Mauritania", "Arabie Saoudite": "Saudi Arabia",
+    "Émirats arabes unis": "United Arab Emirates", "Iran": "Iran", "Irak": "Iraq", "Israël": "Israel", "Israel": "Israel"
+  },
+  // Sample types (column Type-tissu), grouped into two categories
+  TISSUE_LABELS: { "Sang": "Blood/tissue", "Tissu": "Blood/tissue", "Plume": "Feather" },
+  // Origin (column Origine)
+  ORIGIN_LABELS: { "Baguage": "Live bird (ringing)", "Mort": "Found dead" },
+
+  // Sampling months counted as breeding season (everything else = wintering, migration, unknown)
+  BREEDING_MONTHS: [5, 6, 7, 8],
+
+  COORD_PRECISION_TEXT: "about 10 km"
+};
+/* ==================================================================== */
+
+const SNAPSHOT = "individual,species,tissue,feather,origin,day,month,year,date,country,locality,lat,lon,status\nS2,Anthus richardi,Plume,GC,Baguage,9,12,2023,,Catalogne,Camps T\u00faries,42.2,3.1,\nI2,Anthus richardi,Sang,,Baguage,7,7,2023,,Mongolia,spot4 Bayannur,47.8,104.3,\nI3,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI4,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI5,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI6,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI7,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI8,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI9,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI10,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI11,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI12,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI13,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI14,Sterna sandvicensis,Tissu,,Mort,18,5,2023,,France,Etang Thau,43.4,3.6,\nI15,Anthus hodgsoni,Plume,R,Baguage,26,6,2023,,Mongolia,,48.8,110.0,\nI15,Anthus hodgsoni,Plume,S,Baguage,26,6,2023,,Mongolia,,48.8,110.0,\nI17,Anthus hodgsoni,Sang,,Baguage,26,6,2023,,Mongolia,,48.8,110.0,\nI17,Anthus hodgsoni,Plume,GC,Baguage,26,6,2023,,Mongolia,,48.8,110.0,\nI17,Anthus hodgsoni,Plume,S,Baguage,26,6,2023,,Mongolia,,48.8,110.0,\nI20,Anthus hodgsoni,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI20,Anthus hodgsoni,Plume,GC,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI20,Anthus hodgsoni,Plume,S,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI23,Anthus hodgsoni,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI23,Anthus hodgsoni,Plume,GC,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI23,Anthus hodgsoni,Plume,S,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI26,Anthus hodgsoni,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI26,Anthus hodgsoni,Plume,S,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI26,Anthus hodgsoni,Plume,GC,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI29,Emberiza leucocephala,Sang,,Baguage,27,6,2023,,Mongolia,,48.8,110.0,\nI29,Emberiza leucocephala,Plume,contour,Baguage,27,6,2023,,Mongolia,,48.8,110.0,\nI29,Emberiza leucocephala,Plume,S,Baguage,27,6,2023,,Mongolia,,48.8,110.0,\nI32,Emberiza leucocephala,Sang,,Baguage,27,6,2023,,Mongolia,,48.8,110.0,\nI32,Emberiza leucocephala,Plume,contour,Baguage,27,6,2023,,Mongolia,,48.8,110.0,\nI32,Emberiza leucocephala,Plume,S,Baguage,27,6,2023,,Mongolia,,48.8,110.0,\nI35,Emberiza leucocephala,Sang,,Baguage,4,7,2023,,Mongolia,,48.3,103.6,\nI36,Emberiza leucocephala,Sang,,Baguage,4,7,2023,,Mongolia,,48.3,103.6,\nI36,Emberiza leucocephala,Plume,contour,Baguage,4,7,2023,,Mongolia,,48.3,103.6,\nI36,Emberiza leucocephala,Plume,S,Baguage,4,7,2023,,Mongolia,,48.3,103.6,\nI39,Emberiza leucocephala,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI39,Emberiza leucocephala,Plume,S,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI39,Emberiza leucocephala,Plume,contour,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI42,Phylloscopus pallasi,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI43,Phylloscopus inornatus,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI43,Phylloscopus inornatus,Plume,S,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI45,Phylloscopus inornatus,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI45,Phylloscopus inornatus,Plume,contour,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI45,Phylloscopus inornatus,Plume,R,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI48,Phylloscopus inornatus,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI48,Phylloscopus inornatus,Plume,S,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI48,Phylloscopus inornatus,Plume,contour,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI48,Phylloscopus inornatus,Plume,contour,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI52,Phylloscopus inornatus,Sang,,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI52,Phylloscopus inornatus,Plume,contour,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nI52,Phylloscopus inornatus,Plume,S_R,Baguage,5,7,2023,,Mongolia,,48.3,103.6,\nS56,Anthus richardi,Sang,,Baguage,,,,,Mongolia,spot4 Bayannur,47.8,104.3,\nI56,Anthus richardi,Plume,GC,Baguage,26,6,2023,,Mongolia,,48.6,110.2,\nI56,Anthus richardi,Plume,S,Baguage,26,6,2023,,Mongolia,,48.6,110.2,\nS59,Anthus richardi,Sang,,Baguage,,,,,Mongolia,spot4 Bayannur,47.8,104.3,\nI59,Anthus richardi,Plume,GC,Baguage,30,6,2023,,Mongolia,,48.1,110.1,\nI59,Anthus richardi,Plume,S,Baguage,30,6,2023,,Mongolia,,48.1,110.1,\nI61,Anthus richardi,Sang,,Baguage,,,,,Mongolia,spot4 Bayannur,47.8,104.3,\nI62,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI63,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI64,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI65,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI66,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI67,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI68,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI69,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI70,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI71,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI72,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI73,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI74,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI75,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI76,Sterna eurygnathus,Sang,,Baguage,28,6,2023,,Guyane,Reserve Grand Connetable,,,\nI77,Sterna eurygnathus,Sang,,Baguage,29,6,2023,,Guyane,Reserve Grand Connetable,,,\nI78,Sterna eurygnathus,Sang,,Baguage,29,6,2023,,Guyane,Reserve Grand Connetable,,,\nI79,Sterna eurygnathus,Sang,,Baguage,29,6,2023,,Guyane,Reserve Grand Connetable,,,\nI80,Sterna eurygnathus,Sang,,Baguage,29,6,2023,,Guyane,Reserve Grand Connetable,,,\nI81,Sterna eurygnathus,Sang,,Baguage,29,6,2023,,Guyane,Reserve Grand Connetable,,,\nI82,Anthus richardi,Plume,R contour,Baguage,16,11,2018,,France,Crau,,,\nI83,Anthus richardi,Plume,R MC,Baguage,16,11,2018,,France,Crau,,,\nI84,Anthus richardi,Plume,R,Baguage,16,11,2018,,France,Crau,,,\nI85,Anthus richardi,Plume,R,Baguage,16,11,2018,,France,Crau,,,\nI86,Anthus richardi,Plume,R GC,Baguage,16,11,2018,,France,Crau,,,\nI87,Anthus richardi,Plume,R,Baguage,16,11,2018,,France,Crau,,,\nI88,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI89,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI90,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI91,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI92,Anthus richardi,Plume,Rx2,Baguage,17,11,2018,,France,Crau,,,\nI93,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI94,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI95,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI96,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI97,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI98,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\nI99,Anthus richardi,Plume,R,Baguage,17,11,2018,,France,Crau,,,\n";
+
+const PERIODS = {
+  breeding: { label: "Breeding season",               color: "var(--breeding)",  hex: "#2a9d8f" },
+  other:    { label: "Wintering, migration, unknown", color: "var(--wintering)", hex: "#3d6bb3" }
+};
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+/* ---------- CSV parsing ---------- */
+function parseCSV(text){
+  const rows=[]; let row=[], field="", q=false;
+  text = text.replace(/^﻿/,"");
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){
+      if(c==='"'){ if(text[i+1]==='"'){field+='"';i++;} else q=false; }
+      else field+=c;
+    } else if(c==='"') q=true;
+    else if(c===','){ row.push(field); field=""; }
+    else if(c==='\n'||c==='\r'){
+      if(c==='\r'&&text[i+1]==='\n') i++;
+      row.push(field); rows.push(row); row=[]; field="";
+    } else field+=c;
+  }
+  if(field!==""||row.length){ row.push(field); rows.push(row); }
+  const head=(rows.shift()||[]).map(h=>h.trim().toLowerCase());
+  return rows.filter(r=>r.some(v=>v.trim()!=="")).map(r=>{
+    const o={}; head.forEach((h,i)=>o[h]=(r[i]||"").trim()); return o;
+  });
+}
+
+/* ---------- normalisation ---------- */
+const lab=(map,v)=> (v && map[v]) ? map[v] : v;
+function num(v){ if(v===undefined||v==="") return null; const n=parseFloat(String(v).replace(",", ".")); return isFinite(n)?n:null; }
+function parseDate(r){
+  let d=num(r.day), m=num(r.month), y=num(r.year);
+  if((!m||!y) && r.date){
+    const s=r.date.trim(); let k;
+    if((k=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/))){ d=+k[1]; m=+k[2]; y=+k[3]; }
+    else if((k=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))){ y=+k[1]; m=+k[2]; d=+k[3]; }
+  }
+  if(m && (m<1||m>12)) m=null;
+  return { d: d||null, m: m||null, y: y||null };
+}
+function periodOf(status, m){
+  const s=(status||"").toLowerCase().trim();
+  if(s) return /^(breed|repro|nich|nidif)/.test(s) ? "breeding" : "other";
+  return (m && CONFIG.BREEDING_MONTHS.includes(m)) ? "breeding" : "other";
+}
+function sampleLabel(r){
+  return lab(CONFIG.TISSUE_LABELS, r.tissue)||"Sample";
+}
+
+/* ---------- build individuals ---------- */
+function buildIndividuals(records){
+  const map=new Map();
+  records.forEach((r,i)=>{
+    if(!r.species) return;
+    const id=r.individual||("row"+i);
+    let ind=map.get(id);
+    if(!ind){
+      const dt=parseDate(r);
+      ind={ id, species:r.species.trim(),
+        country: lab(CONFIG.COUNTRY_LABELS, r.country)||"",
+        locality: r.locality||"",
+        lat:num(r.lat), lon:num(r.lon), ...dt,
+        origin: lab(CONFIG.ORIGIN_LABELS, r.origin)||"",
+        period: periodOf(r.status, dt.m), samples:[], tissues:new Set() };
+      map.set(id, ind);
+    }
+    ind.samples.push(sampleLabel(r));
+    ind.tissues.add(lab(CONFIG.TISSUE_LABELS, r.tissue)||"Sample");
+  });
+  return [...map.values()];
+}
+
+/* ---------- state ---------- */
+let tileWarned=false, ALL=[], map=null, layer=null, markerByCell=new Map(), sortKey="species", sortDir=1, firstFit=true;
+const F={ species:"", country:"", tissues:new Set(), periods:new Set(Object.keys(PERIODS)), q:"" };
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function dateStr(e){ if(!e.y) return "n/a"; if(!e.m) return String(e.y); return (e.d?e.d+" ":"")+MONTHS[e.m-1]+" "+e.y; }
+function dateKey(e){ return e.y ? e.y*10000+(e.m||0)*100+(e.d||0) : 99999999; }
+function placeStr(e){ return [e.locality, e.country].filter(Boolean).join(", "); }
+function badge(p){ return `<span class="badge" style="background:${PERIODS[p].color}">${PERIODS[p].label}</span>`; }
+
+/* ---------- filters UI ---------- */
+function setupFilters(){
+  const count=(key)=>{ const c={}; ALL.forEach(i=>c[i[key]]=(c[i[key]]||0)+1); return c; };
+  const fill=(sel,c,allLabel,italic)=>{
+    sel.innerHTML=`<option value="">${allLabel}</option>`+Object.keys(c).filter(Boolean).sort().map(k=>`<option value="${esc(k)}">${esc(k)} (${c[k]})</option>`).join("");
+  };
+  fill($("fSpecies"),count("species"),"All species");
+  fill($("fCountry"),count("country"),"All countries");
+
+  const tissues=[...new Set(ALL.flatMap(i=>[...i.tissues]))].sort();
+  F.tissues=new Set(tissues);
+  $("fTissue").innerHTML=tissues.map(t=>`<button class="chip" aria-pressed="true" data-t="${esc(t)}">${esc(t)}</button>`).join("");
+  $("fPeriod").innerHTML=Object.entries(PERIODS).filter(([k])=>ALL.some(i=>i.period===k))
+    .map(([k,p])=>`<button class="chip" aria-pressed="true" data-p="${k}"><span class="dot" style="background:${p.color}"></span>${p.label}</button>`).join("");
+
+  $("fSpecies").onchange=e=>{F.species=e.target.value; update(true);};
+  $("fCountry").onchange=e=>{F.country=e.target.value; update(true);};
+  $("fSearch").oninput=e=>{F.q=e.target.value.trim().toLowerCase(); update(true);};
+  const toggle=(setName,key)=>e=>{
+    const b=e.target.closest(".chip"); if(!b) return;
+    const v=b.dataset[key]; const on=b.getAttribute("aria-pressed")==="true";
+    b.setAttribute("aria-pressed", on?"false":"true");
+    on?F[setName].delete(v):F[setName].add(v); update(true);
+  };
+  $("fTissue").onclick=toggle("tissues","t");
+  $("fPeriod").onclick=toggle("periods","p");
+  $("reset").onclick=()=>{
+    F.species=F.country=F.q=""; $("fSpecies").value=$("fCountry").value=$("fSearch").value="";
+    document.querySelectorAll(".chip").forEach(b=>b.setAttribute("aria-pressed","true"));
+    F.tissues=new Set(tissues); F.periods=new Set(Object.keys(PERIODS)); update(true);
+  };
+  document.querySelectorAll("th[data-sort]").forEach(th=>th.onclick=()=>{
+    const k=th.dataset.sort; sortDir = (sortKey===k)? -sortDir : 1; sortKey=k; update(false);
+  });
+}
+
+function filtered(){
+  return ALL.filter(i=>
+    (!F.species||i.species===F.species) &&
+    (!F.country||i.country===F.country) &&
+    F.periods.has(i.period) &&
+    [...i.tissues].some(t=>F.tissues.has(t)) &&
+    (!F.q || (i.species+" "+i.country+" "+i.locality).toLowerCase().includes(F.q))
+  );
+}
+
+/* ---------- grouping: one event = same species, place, date, origin ---------- */
+function groupEvents(inds){
+  const ev=new Map();
+  inds.forEach(i=>{
+    const k=[i.species,i.country,i.locality,i.lat,i.lon,i.y,i.m,i.d,i.origin].join("|");
+    let e=ev.get(k);
+    if(!e){ e={...i, n:0, nSamples:0, combos:new Map(), cell:(i.lat!=null&&i.lon!=null)?i.lat+","+i.lon:null}; ev.set(k,e); }
+    e.n++; e.nSamples+=i.samples.length;
+    const ck=[...new Set(i.samples)].sort().join(" + ");
+    e.combos.set(ck,(e.combos.get(ck)||0)+1);
+  });
+  return [...ev.values()];
+}
+function combosHTML(e){
+  return [...e.combos.entries()].sort((a,b)=>b[1]-a[1])
+    .map(([c,n])=>`<div>${n} ind.: ${esc(c)}</div>`).join("");
+}
+
+/* ---------- rendering ---------- */
+function renderStats(inds){
+  $("sInd").textContent=inds.length;
+  $("sSmp").textContent=inds.reduce((a,i)=>a+i.samples.length,0);
+  $("sSp").textContent=new Set(inds.map(i=>i.species)).size;
+  $("sCt").textContent=new Set(inds.map(i=>i.country).filter(Boolean)).size;
+}
+
+function renderTable(events){
+  const val={ species:e=>e.species, place:e=>placeStr(e), date:e=>dateKey(e), period:e=>PERIODS[e.period].label, n:e=>e.n, origin:e=>e.origin };
+  const f=val[sortKey];
+  events.sort((a,b)=>{ const x=f(a), y=f(b); const r=(typeof x==="number")?x-y:String(x).localeCompare(String(y)); return r*sortDir || a.species.localeCompare(b.species) || dateKey(a)-dateKey(b); });
+  document.querySelectorAll("th[data-sort]").forEach(th=>{ th.classList.remove("asc","desc"); if(th.dataset.sort===sortKey) th.classList.add(sortDir>0?"asc":"desc"); });
+  const tb=$("tbody");
+  if(!events.length){ tb.innerHTML=`<tr><td colspan="7" class="empty">No samples match these filters.</td></tr>`; return; }
+  tb.innerHTML=events.map((e,ix)=>`<tr data-cell="${e.cell||""}">
+    <td class="sp">${esc(e.species)}</td>
+    <td>${esc(placeStr(e)||"–")}${e.cell?"":'<span class="unmapped">not on map</span>'}</td>
+    <td style="white-space:nowrap">${dateStr(e)}</td>
+    <td>${badge(e.period)}</td>
+    <td class="num">${e.n}</td>
+    <td class="combo">${combosHTML(e)}</td>
+    <td>${esc(e.origin)}</td></tr>`).join("");
+  tb.querySelectorAll("tr[data-cell]").forEach(tr=>tr.onclick=()=>{
+    const m=markerByCell.get(tr.dataset.cell); if(!m||!map) return;
+    map.setView(m.getLatLng(), Math.max(map.getZoom(),5)); m.openPopup();
+    $("map").scrollIntoView({behavior:"smooth",block:"center"});
+  });
+}
+
+function renderMap(events, refit){
+  if(!map) return;
+  layer.clearLayers(); markerByCell.clear();
+  const cells=new Map();
+  events.forEach(e=>{ if(!e.cell) return; (cells.get(e.cell)||cells.set(e.cell,[]).get(e.cell)).push(e); });
+  const pts=[];
+  cells.forEach((evs,cell)=>{
+    const [lat,lon]=cell.split(",").map(Number);
+    const n=evs.reduce((a,e)=>a+e.n,0);
+    const periods=new Set(evs.map(e=>e.period));
+    const color= periods.size===1 ? PERIODS[[...periods][0]].hex : "#7a5ca8";
+    const species=new Set(evs.map(e=>e.species));
+    const m=L.circleMarker([lat,lon],{radius:6+3.2*Math.sqrt(n),color:"#fff",weight:1.5,fillColor:color,fillOpacity:.85});
+    const places=[...new Set(evs.map(placeStr).filter(Boolean))].join(" · ");
+    const html=`<div class="pop"><h3>${esc(places||"Location")}</h3>`+
+      evs.sort((a,b)=>a.species.localeCompare(b.species)||dateKey(a)-dateKey(b)).map(e=>
+        `<div class="ev"><span class="sp">${esc(e.species)}</span> — ${dateStr(e)} ${badge(e.period)}
+         <div class="combo">${combosHTML(e)}</div></div>`).join("")+`</div>`;
+    m.bindPopup(html,{maxWidth:320});
+    m.bindTooltip(`${n} individual${n>1?"s":""} · ${species.size} species`,{direction:"top"});
+    m.addTo(layer); markerByCell.set(cell,m); pts.push([lat,lon]);
+  });
+  if((refit||firstFit) && pts.length){
+    map.fitBounds(L.latLngBounds(pts).pad(0.25),{maxZoom:6}); firstFit=false;
+  }
+}
+
+function update(refit){
+  const inds=filtered(); const events=groupEvents(inds);
+  renderStats(inds); renderTable(events); renderMap(events, refit);
+}
+
+function initMap(){
+  if(typeof L==="undefined"){ $("map").classList.add("nomap"); $("map").textContent="The map library could not be loaded (no internet access, or this viewer blocks external content). The table below lists every sample."; return; }
+  map=L.map("map",{worldCopyJump:true,scrollWheelZoom:false}).setView([35,40],2);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",{
+    maxZoom:9, subdomains:"abcd",
+    attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+  }).on("tileerror", ()=>{ if(!tileWarned){ tileWarned=true; $("banner").style.display="block"; $("banner").textContent="The background map could not be loaded (no internet access, or this viewer blocks external content)."; } }).addTo(map);
+  map.on("focus",()=>map.scrollWheelZoom.enable()); map.on("blur",()=>map.scrollWheelZoom.disable());
+  layer=L.layerGroup().addTo(map);
+  const lg=L.control({position:"bottomleft"});
+  lg.onAdd=()=>{ const d=L.DomUtil.create("div","legend");
+    d.innerHTML=Object.values(PERIODS).map(p=>`<div><span class="dot" style="background:${p.hex}"></span>${p.label}</div>`).join("")+
+      `<div><span class="dot" style="background:#7a5ca8"></span>Several periods</div><div style="color:#66707a">Circle size = number of individuals</div>`;
+    return d; };
+  lg.addTo(map);
+}
+
+const span=a=>MONTHS[a[0]-1]+"–"+MONTHS[a[a.length-1]-1];
+function start(text, source){
+  ALL=buildIndividuals(parseCSV(text));
+  setupFilters(); update(true);
+  const unm=ALL.filter(i=>i.lat==null||i.lon==null).length;
+  $("note").innerHTML=
+    `Each individual bird is counted once, with all the samples taken from it. Coordinates are given to ${CONFIG.COORD_PRECISION_TEXT} only. `+
+    `Breeding season = sampled in ${span(CONFIG.BREEDING_MONTHS)}. `+
+    (unm?`${unm} individual${unm>1?"s have":" has"} no coordinates yet and appear${unm>1?"":"s"} only in the table. `:"")+
+    `<br>${source}`;
+}
+
+(function main(){
+  const a=$("mail"); a.textContent=CONFIG.CONTACT_EMAIL; a.href="mailto:"+CONFIG.CONTACT_EMAIL;
+  initMap();
+  if(!CONFIG.CSV_URL){ start(SNAPSHOT,"Data: snapshot."); return; }
+  fetch(CONFIG.CSV_URL,{cache:"no-store"}).then(r=>{ if(!r.ok) throw new Error(r.status); return r.text(); })
+    .then(t=>start(t,"Data: live from the collection database, updated automatically."))
+    .catch(()=>{ const b=$("banner"); b.style.display="block"; b.textContent="Live data could not be loaded; showing a saved snapshot.";
+      start(SNAPSHOT,"Data: snapshot."); });
+})();
+</script>
+</body>
+</html>
